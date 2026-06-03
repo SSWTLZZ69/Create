@@ -63,7 +63,12 @@ public class ItemDrainCategory extends CreateRecipeCategory<EmptyingRecipe> {
 
 			ItemStack copy = stack.copy();
 			capability = copy.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM);
+			if (!capability.isPresent()) {
+				Create.LOGGER.warn("Fluid handler vanished after copy: {}", stack);
+				continue;
+			}
 			IFluidHandlerItem handler = capability.orElse(null);
+
 			FluidStack extracted = handler.drain(1000, FluidAction.EXECUTE);
 			ItemStack result = handler.getContainer();
 			if (extracted.isEmpty())

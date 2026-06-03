@@ -151,7 +151,7 @@ public abstract class FluidManipulationBehaviour extends BlockEntityBehaviour {
 		int i;
 
 		for (i = 0; i < searchedPerTick && !frontier.isEmpty()
-			&& (visited.size() <= maxBlocks || !canDrainInfinitely(fluid)); i++) {
+			&& canContinueSearch(fluid, visited, maxBlocks); i++) {
 			BlockPosEntry entry = frontier.remove(0);
 			BlockPos currentPos = entry.pos;
 			if (visited.contains(currentPos))
@@ -171,6 +171,7 @@ public abstract class FluidManipulationBehaviour extends BlockEntityBehaviour {
 			if (!currentFluid.isSame(fluid))
 				continue;
 
+			onMatchingFluidBlockFound(visited, fluidState);
 			add.accept(currentPos, entry.distance);
 
 			for (Direction side : Iterate.directions) {
@@ -199,6 +200,12 @@ public abstract class FluidManipulationBehaviour extends BlockEntityBehaviour {
 
 		return fluid;
 	}
+
+	protected boolean canContinueSearch(Fluid fluid, Set<BlockPos> visited, int maxBlocks) {
+		return visited.size() <= maxBlocks || !canDrainInfinitely(fluid);
+	}
+
+	protected void onMatchingFluidBlockFound(Set<BlockPos> visited, FluidState fluidState) {}
 
 	protected void playEffect(Level world, BlockPos pos, Fluid fluid, boolean fillSound) {
 		if (fluid == null)

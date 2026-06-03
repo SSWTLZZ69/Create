@@ -27,6 +27,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.shapes.CollisionContext;
 
@@ -47,6 +48,8 @@ public class FluidDrainingBehaviour extends FluidManipulationBehaviour {
 	List<BlockPosEntry> validationFrontier;
 	Set<BlockPos> validationVisited;
 	Set<BlockPos> newValidationSet;
+	int sourceBlocksFound;
+	int validationSourceBlocksFound;
 
 	public FluidDrainingBehaviour(SmartBlockEntity be) {
 		super(be);
@@ -122,12 +125,14 @@ public class FluidDrainingBehaviour extends FluidManipulationBehaviour {
 					}
 					continue;
 				}
-			} else if (blockState.getFluidState()
-				.getType() != Fluids.EMPTY && blockState.getCollisionShape(world, currentPos, CollisionContext.empty())
-				.isEmpty()) {
-				fluid = blockState.getFluidState()
-					.getType();
-				emptied = Blocks.AIR.defaultBlockState();
+			} else {
+				FluidState fluidState = blockState.getFluidState();
+				if (!fluidState.isEmpty() && fluidState.isSource()
+					&& blockState.getCollisionShape(world, currentPos, CollisionContext.empty())
+						.isEmpty()) {
+					fluid = fluidState.getType();
+					emptied = Blocks.AIR.defaultBlockState();
+				}
 			}
 
 			if (this.fluid == null)
@@ -185,6 +190,8 @@ public class FluidDrainingBehaviour extends FluidManipulationBehaviour {
 		validationVisited.clear();
 		visited.clear();
 		infinite = false;
+		sourceBlocksFound = 0;
+		validationSourceBlocksFound = 0;
 		setValidationTimer();
 		frontier.add(new BlockPosEntry(root, 0));
 		blockEntity.sendData();
@@ -227,11 +234,34 @@ public class FluidDrainingBehaviour extends FluidManipulationBehaviour {
 			return FluidBlockType.SOURCE;
 		if (blockState.getBlock() instanceof LiquidBlock)
 			return blockState.getValue(LiquidBlock.LEVEL) == 0 ? FluidBlockType.SOURCE : FluidBlockType.FLOWING;
-		if (blockState.getFluidState()
-			.getType() != Fluids.EMPTY && blockState.getCollisionShape(getWorld(), pos, CollisionContext.empty())
+		FluidState fluidState = blockState.getFluidState();
+		if (!fluidState.isEmpty() && blockState.getCollisionShape(getWorld(), pos, CollisionContext.empty())
 			.isEmpty())
-			return FluidBlockType.SOURCE;
+			return fluidState.isSource() ? FluidBlockType.SOURCE : FluidBlockType.FLOWING;
 		return FluidBlockType.NONE;
+	}
+
+	@Override
+	protected boolean canContinueSearch(Fluid fluid, Set<BlockPos> visited, int maxBlocks) {
+		return !canDrainInfinitely(fluid) || sourceBlocksFoundFor(visited) <= maxBlocks;
+	}
+
+	@Override
+	protected void onMatchingFluidBlockFound(Set<BlockPos> visited, FluidState fluidState) {
+		if (!fluidState.isSource())
+			return;
+		if (visited == this.visited)
+			sourceBlocksFound++;
+		else if (visited == validationVisited)
+			validationSourceBlocksFound++;
+	}
+
+	private int sourceBlocksFoundFor(Set<BlockPos> visited) {
+		if (visited == this.visited)
+			return sourceBlocksFound;
+		if (visited == validationVisited)
+			return validationSourceBlocksFound;
+		return visited.size();
 	}
 
 	@Override
@@ -268,6 +298,7 @@ public class FluidDrainingBehaviour extends FluidManipulationBehaviour {
 		validationFrontier.clear();
 		validationVisited.clear();
 		newValidationSet.clear();
+		validationSourceBlocksFound = 0;
 		validationFrontier.add(new BlockPosEntry(root, 0));
 		setValidationTimer();
 	}
@@ -282,15 +313,17 @@ public class FluidDrainingBehaviour extends FluidManipulationBehaviour {
 			blockEntity.sendData();
 			frontier.clear();
 			visited.clear();
+			sourceBlocksFound = 0;
 		}
 
 		int maxBlocks = maxBlocks();
-		if (visited.size() > maxBlocks && canDrainInfinitely(fluid) && !queue.isEmpty()) {
+		if (sourceBlocksFound > maxBlocks && canDrainInfinitely(fluid) && !queue.isEmpty()) {
 			infinite = true;
 			BlockPos firstValid = queue.first()
 				.pos();
 			frontier.clear();
 			visited.clear();
+			sourceBlocksFound = 0;
 			queue.clear();
 			queue.enqueue(new BlockPosEntry(firstValid, 0));
 			blockEntity.sendData();
@@ -302,6 +335,7 @@ public class FluidDrainingBehaviour extends FluidManipulationBehaviour {
 
 		blockEntity.sendData();
 		visited.clear();
+		sourceBlocksFound = 0;
 	}
 
 	private void continueValidation() {
@@ -310,15 +344,17 @@ public class FluidDrainingBehaviour extends FluidManipulationBehaviour {
 		} catch (ChunkNotLoadedException e) {
 			validationFrontier.clear();
 			validationVisited.clear();
+			validationSourceBlocksFound = 0;
 			setLongValidationTimer();
 			return;
 		}
 
 		int maxBlocks = maxBlocks();
-		if (validationVisited.size() > maxBlocks && canDrainInfinitely(fluid)) {
+		if (validationSourceBlocksFound > maxBlocks && canDrainInfinitely(fluid)) {
 			if (!infinite)
 				reset();
 			validationFrontier.clear();
+			validationSourceBlocksFound = 0;
 			setLongValidationTimer();
 			return;
 		}
@@ -333,6 +369,7 @@ public class FluidDrainingBehaviour extends FluidManipulationBehaviour {
 		validationSet = newValidationSet;
 		newValidationSet = new HashSet<>();
 		validationVisited.clear();
+		validationSourceBlocksFound = 0;
 	}
 
 	@Override
@@ -346,6 +383,8 @@ public class FluidDrainingBehaviour extends FluidManipulationBehaviour {
 		newValidationSet.clear();
 		validationFrontier.clear();
 		validationVisited.clear();
+		sourceBlocksFound = 0;
+		validationSourceBlocksFound = 0;
 		blockEntity.sendData();
 	}
 
